@@ -44,6 +44,7 @@ import os
 import time
 from typing import ClassVar
 from pathlib import Path
+from abc import ABC, abstractmethod
 
 from simulation import Detector, Log, Result
 from syscall import Op, SysCall, TraceEvent
@@ -55,40 +56,43 @@ from .englFreq import averageCharWeight
 
 # create base class for all context detectors
 #   and a director that tracks which files fit which contexts?
-class EnglTxtDetector(Detector):
-    """
-    Detects whether a plaintext file is in English.
-    Should be configured to only watch files known to match the language,
-    possibly by scanning all files during initialization.
-    """
 
-    "Weight ratio deemed concerning"
+class ContextDetector(Detector, ABC):
+    "Measures suspicious activity by tracking common patterns in things like language and file format"
+
+    "Ratio of numerical score compared to normal deemed concerning"
     threshold: float
+
+    contextDesc: str
 
     MUTATING_OPS: ClassVar[frozenset[Op]] = frozenset({Op.WRITE, Op.TRUNCATE, Op.UNLINK, Op.RENAME})
 
-    "Known English plaintext files"
-    englTxts: set[str]
+    trackedPaths: set[str]
     hit: asyncio.Future[TraceEvent]
 
-    def __init__(self, threshold: float = 0.25) -> None:
-        self.threshold = threshold
+    @abstractmethod
+    def contextTest(self, path: str) -> bool: ...
 
     def setup(self, syscall: SysCall, safe_path: Path, log: Log) -> None:
         self.hit = asyncio.get_running_loop().create_future()
-        self.englTxts = set()
+        self.trackedPaths = set()
 
-        # TODO: scan directory for plaintext English files and watch only them
-        # self._englLangInit(safe_path)
+        # scan directory for files that fit the context and watch only them
+        self.getTargetFiles(safe_path)
 
         watched = ", ".join(sorted(self.MUTATING_OPS))
         log(f"threshold={self.threshold}, watching {watched}")
 
     def on_event(self, event: TraceEvent) -> None:
-        # if event.op in self.MUTATING_OPS and event.path in self.englTxts and not self.hit.done():
-        if event.op in self.MUTATING_OPS and not self.hit.done():
-            if type(event.path) == str and self._englLangTest(event.path):
+        # if event.op in self.MUTATING_OPS and type(event.path) == str:
+        #     print(event.path)
+
+        if event.op in self.MUTATING_OPS and event.path in self.trackedPaths and not self.hit.done():
+            if type(event.path) == str and self.contextTest(event.path):
                 self.hit.set_result(event)
+        # Should track new files that are created, but unsure if such functionality currently exists
+        # elif event.op == Op.OPEN and not(self.hit.done()) and not(event.path in self.englTxts) and type(event.path) == str:
+        #     self.englTxts.add(str(event.path))
 
     async def start(self, syscall: SysCall, safe_path: Path, log: Log) -> Result:
             start = time.perf_counter()
@@ -97,10 +101,26 @@ class EnglTxtDetector(Detector):
             return Result(
                 detected=True,
                 duration=time.perf_counter() - start,
-                message=f"Plaintext English file {event.path} has been suspiciously modified by {event.op}",
+                message=f"File {event.path} no longer seem to be a {self.contextDesc} after being modified by {event.op}",
             )
 
-    def _englLangTest(self, path: str) -> bool:
+    def getTargetFiles(self, dir: Path) -> None:
+        # not sure if this fits with the overall project's scheme on simulated syscalls
+        # also probably not correct usage of pathlib Path objects
+        for entry in os.scandir(dir):  
+            if entry.is_file() and not(self.contextTest(entry.path)):
+                self.trackedPaths.add(str(entry.path))
+            elif entry.is_dir():
+                self.getTargetFiles(Path(entry.path))
+
+        return
+
+class EnglTxtDetector(ContextDetector):
+    def __init__(self, threshold: float = 0.25) -> None:
+            self.threshold = threshold
+            self.contextDesc = "English plaintext"
+
+    def contextTest(self, path: str) -> bool:
         '''
         The general idea is to assign a weight to each English character
             where rarer characters are lighter, compare the file's total
@@ -129,9 +149,3 @@ class EnglTxtDetector(Detector):
         f.close()
 
         return not(isEnglTxt)
-
-    def _englLangInit(self, dir: Path) -> None:
-        # for entry in os.scandir(dir):  
-        #     if entry.is_file():
-        #         print(entry.path + ": " + str(self._englLangTest(entry.path)))
-        return
