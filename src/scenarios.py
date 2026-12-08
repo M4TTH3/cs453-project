@@ -1,5 +1,6 @@
 """Default detector and workload pairings."""
 
+from conti_mutator import ContiLikeEncryption
 from detectors import (
     CompositeDetector,
     EarlyFineTunedHoneyPotDetector,
@@ -34,6 +35,7 @@ SCENARIOS: dict[type[Detector], tuple[type[FileMutator], ...]] = {
         NoMutation,
         BasicSymmetricEncryptionOverwrite,
         StagedEncryption,
+        ContiLikeEncryption,
     ),
     HoneyPotDetector: (
         PypdfReaderMutator,
@@ -43,6 +45,7 @@ SCENARIOS: dict[type[Detector], tuple[type[FileMutator], ...]] = {
         BasicSymmetricEncryptionOverwrite,
         PartialEncryption,
         StagedEncryption,
+        ContiLikeEncryption,
     ),
     FineTunedHoneyPotDetector: (
         PypdfReaderMutator,
@@ -52,6 +55,7 @@ SCENARIOS: dict[type[Detector], tuple[type[FileMutator], ...]] = {
         BasicSymmetricEncryptionOverwrite,
         PartialEncryption,
         StagedEncryption,
+        ContiLikeEncryption,
     ),
     # Same two detectors with the decoy moved to the front of the traversal. Comparing each
     # against its pair above separates the trigger from the placement
@@ -63,6 +67,7 @@ SCENARIOS: dict[type[Detector], tuple[type[FileMutator], ...]] = {
         BasicSymmetricEncryptionOverwrite,
         PartialEncryption,
         StagedEncryption,
+        ContiLikeEncryption,
     ),
     EarlyFineTunedHoneyPotDetector: (
         PypdfReaderMutator,
@@ -72,6 +77,7 @@ SCENARIOS: dict[type[Detector], tuple[type[FileMutator], ...]] = {
         BasicSymmetricEncryptionOverwrite,
         PartialEncryption,
         StagedEncryption,
+        ContiLikeEncryption,
     ),
     RunningEntropyDetector: (
         ReadOnlyMutator,
@@ -81,6 +87,7 @@ SCENARIOS: dict[type[Detector], tuple[type[FileMutator], ...]] = {
         SplitProcessEncryption,
         PartialEncryption,
         PaddedEncryption,
+        ContiLikeEncryption,
     ),
     FileVelocityDetector: (
         BasicSymmetricEncryptionOverwrite,
@@ -88,6 +95,7 @@ SCENARIOS: dict[type[Detector], tuple[type[FileMutator], ...]] = {
         ReadOnlyMutator,
         ArchiveMutator,
         UserEditMutator,
+        ContiLikeEncryption,
     ),
     FileTypeChangeDetector: (
         BasicSymmetricEncryptionOverwrite,
@@ -97,6 +105,7 @@ SCENARIOS: dict[type[Detector], tuple[type[FileMutator], ...]] = {
         ReadOnlyMutator,
         ArchiveMutator,
         UserEditMutator,
+        ContiLikeEncryption,
     ),
     CompositeDetector: (
         BasicSymmetricEncryptionOverwrite,
@@ -104,6 +113,7 @@ SCENARIOS: dict[type[Detector], tuple[type[FileMutator], ...]] = {
         ReadOnlyMutator,
         ArchiveMutator,
         UserEditMutator,
+        ContiLikeEncryption,
     ),
     EnglTxtDetector: (
         ArchiveMutator,
@@ -115,6 +125,7 @@ SCENARIOS: dict[type[Detector], tuple[type[FileMutator], ...]] = {
         SplitProcessEncryption,
         UserEditMutator,
         NoMutation,
+        ContiLikeEncryption,
         )
 }
 
