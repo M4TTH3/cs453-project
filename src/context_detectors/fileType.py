@@ -133,9 +133,33 @@ class EnglTxtDetector(ContextDetector):
         # filePath = "sample.zip"
         f = open(path, "rb")
 
+        # first check to make sure no header
+        # don't trust file extensions
+        SIGNATURES = { b"\x37\x7a\xbc\xaf\x27\x1c", #7z
+            b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1", #doc
+            b"PK\x03\x04", #docx
+            b"%PDF", #pdf
+            b"\x89PNG\r\n\x1a\n", #png
+            b"PK\x03\x04", #zip
+        }
+
+        # should probably be calculated only once and stored as constant
+        largestSigLength = 0
+        for x in SIGNATURES:
+            if len(x) > largestSigLength:
+                largestSigLength = len(x)
+
+        header = f.read(largestSigLength)
+        txtHeader = True
+        for x in SIGNATURES:
+            if header.startswith(x):
+                txtHeader = False
+                break
+
         weight = 0
         length = 0
-        while True:
+        f.seek(0)
+        while txtHeader:
             c = f.read(1)
             if not c:
                 break
@@ -143,7 +167,7 @@ class EnglTxtDetector(ContextDetector):
             weight += getCharWeight(c)
 
         isEnglTxt = True
-        if length == 0 or weight / (length * averageCharWeight()) < 1 - self.threshold:
+        if length == 0 or not txtHeader or weight / (length * averageCharWeight()) < 1 - self.threshold:
             isEnglTxt = False
 
         f.close()
