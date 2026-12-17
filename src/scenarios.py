@@ -1,5 +1,6 @@
 """Default detector and workload pairings."""
 
+from context_detectors.fileType import EnglTxtDetector
 from conti_mutator import ContiLikeEncryption
 from detectors import (
     CompositeDetector,
@@ -11,6 +12,7 @@ from detectors import (
     HoneyPotDetector,
     WriteBurstDetector,
 )
+from entropy_detectors import DaaDetector, ShannonDetector
 from file_mutator import (
     ArchiveMutator,
     BasicSymmetricEncryptionOverwrite,
@@ -25,7 +27,6 @@ from file_mutator import (
     UserEditMutator,
 )
 from running_entropy_detector import CorrelatedHybridDetector, RunningEntropyDetector
-from context_detectors.fileType import EnglTxtDetector
 from simulation import Detector, FileMutator
 
 SCENARIOS: dict[type[Detector], tuple[type[FileMutator], ...]] = {
@@ -142,8 +143,43 @@ SCENARIOS: dict[type[Detector], tuple[type[FileMutator], ...]] = {
         UserEditMutator,
         NoMutation,
         ContiLikeEncryption,
-        )
+    ),
+    ShannonDetector: (
+        BasicSymmetricEncryptionOverwrite,
+        PartialEncryption,
+        PaddedEncryption,
+        ArchiveMutator,
+        ReadOnlyMutator,
+        ContiLikeEncryption,
+    ),
+    DaaDetector: (
+        BasicSymmetricEncryptionOverwrite,
+        PartialEncryption,
+        PaddedEncryption,
+        ArchiveMutator,
+        ReadOnlyMutator,
+        ContiLikeEncryption,
+    ),
 }
+
+# One shared suite so every detector is compared on the same attacks and benign controls.
+COMMON_WORKLOADS: tuple[type[FileMutator], ...] = (
+    BasicSymmetricEncryptionOverwrite,
+    PartialEncryption,
+    PaddedEncryption,
+    SplitProcessEncryption,
+    StagedEncryption,
+    ContiLikeEncryption,
+    ArchiveMutator,
+    UserEditMutator,
+    ReadOnlyMutator,
+    NoMutation,
+)
+
+# A hit on one of these is a false positive, not a catch.
+BENIGN: frozenset[str] = frozenset(
+    m.__name__ for m in (ArchiveMutator, UserEditMutator, ReadOnlyMutator, NoMutation)
+)
 
 
 def default_simulations(detector_name: str | None = None) -> list[tuple[Detector, FileMutator]]:
@@ -152,4 +188,14 @@ def default_simulations(detector_name: str | None = None) -> list[tuple[Detector
         for detector, mutators in SCENARIOS.items()
         if detector_name is None or detector.__name__ == detector_name
         for mutator in mutators
+    ]
+
+
+def unified_simulations(detector_name: str | None = None) -> list[tuple[Detector, FileMutator]]:
+    "Every detector against COMMON_WORKLOADS, for the global comparison table."
+    return [
+        (detector(), mutator())
+        for detector in SCENARIOS
+        if detector_name is None or detector.__name__ == detector_name
+        for mutator in COMMON_WORKLOADS
     ]

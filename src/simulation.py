@@ -76,6 +76,12 @@ class Result(BaseModel):
     "Operations traced up to and including the triggering event"
     ops: int = 0
 
+    "Total time spent in the detector's on_event, in microseconds"
+    event_us: float = 0.0
+
+    "Events the detector saw"
+    n_events: int = 0
+
 
 class RunLog:
     "Log lines of one run, in order"
@@ -184,7 +190,16 @@ class Simulator:
 
                 det_log = runlog.bind("detector")
                 detector.setup(syscall, safe_path, det_log)
-                syscall.subscribe(detector.on_event)
+
+                timing = {"ns": 0, "n": 0}
+
+                def timed(event: TraceEvent) -> None:
+                    before = time.perf_counter_ns()
+                    detector.on_event(event)
+                    timing["ns"] += time.perf_counter_ns() - before
+                    timing["n"] += 1
+
+                syscall.subscribe(timed)
 
                 # After the detector, so it sees the verdict on the operation that caused it
                 watch = TriggerWatch(detector)
@@ -205,6 +220,8 @@ class Simulator:
                         "trigger_seq": watch.seq,
                         "files_modified": files_modified,
                         "ops": ops,
+                        "event_us": timing["ns"] / 1000,
+                        "n_events": timing["n"],
                     }
                 )
                 sim_log(f"result: {result}")
