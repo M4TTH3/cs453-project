@@ -137,7 +137,7 @@ class EnglTxtDetector(ContextDetector):
         length = 0
         while True:
             c = f.read(1)
-            if int.from_bytes(c, "big") == 0:
+            if not c:
                 break
             length += 1
             weight += getCharWeight(c)
