@@ -24,7 +24,7 @@ from file_mutator import (
     StagedEncryption,
     UserEditMutator,
 )
-from running_entropy_detector import RunningEntropyDetector
+from running_entropy_detector import CorrelatedHybridDetector, RunningEntropyDetector
 from context_detectors.fileType import EnglTxtDetector
 from simulation import Detector, FileMutator
 
@@ -88,6 +88,22 @@ SCENARIOS: dict[type[Detector], tuple[type[FileMutator], ...]] = {
         PartialEncryption,
         PaddedEncryption,
         ContiLikeEncryption,
+        StagedEncryption,
+        ArchiveMutator,
+        UserEditMutator,
+    ),
+    CorrelatedHybridDetector: (
+        ReadOnlyMutator,
+        ReverseMutator,
+        NoMutation,
+        BasicSymmetricEncryptionOverwrite,
+        SplitProcessEncryption,
+        PartialEncryption,
+        PaddedEncryption,
+        ContiLikeEncryption,
+        StagedEncryption,
+        ArchiveMutator,
+        UserEditMutator,
     ),
     FileVelocityDetector: (
         BasicSymmetricEncryptionOverwrite,

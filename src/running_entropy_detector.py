@@ -17,6 +17,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from detectors import FileTypeChangeDetector
 from entropy_analysis import calculate_shannon
 from simulation import Detector, Log, Result
 from syscall import Op, SysCall, TraceEvent
@@ -48,14 +49,11 @@ class RunningEntropyDetector(Detector):
         if self.hit.done() or not event.ok or not event.data or event.op not in (Op.READ, Op.WRITE):
             return
 
+        process = self._process(event)
         entropy = calculate_shannon(event.data)
         weight = (round(entropy) / 8) * len(event.data)
         if weight == 0:
             return
-
-        process = self.processes.get(event.pid)
-        if process is None:
-            process = self.processes[event.pid] = ProcessEntropy()
 
         totals = process.reads if event.op == Op.READ else process.writes
         totals.weighted_sum += weight * entropy
@@ -68,12 +66,83 @@ class RunningEntropyDetector(Detector):
         write_average = process.writes.weighted_sum / process.writes.total_weight
         delta = write_average - read_average
         if delta >= self.threshold:
-            self.hit.set_result(
+            self._alert(
                 f"pid={event.pid} {event.op} seq={event.seq}: read={read_average:.4f}, "
                 f"write={write_average:.4f}, delta={delta:.4f} bits per byte"
             )
+
+    def _alert(self, message: str) -> None:
+        self.hit.set_result(message)
+
+    def _process(self, event: TraceEvent) -> ProcessEntropy:
+        "The totals this event counts towards. Here each PID has its own"
+        process = self.processes.get(event.pid)
+        if process is None:
+            process = self.processes[event.pid] = ProcessEntropy()
+        return process
 
     async def start(self, syscall: SysCall, safe_path: Path, log: Log) -> Result:
         start = time.perf_counter()
         message = await self.hit
         return Result(detected=True, duration=time.perf_counter() - start, message=message)
+
+
+class CorrelatedHybridDetector(RunningEntropyDetector):
+    """
+    Alerts when the entropy rise and a file type change have both been seen. PIDs that read and
+    write the same path share their entropy averages.
+    """
+
+    def setup(self, syscall: SysCall, safe_path: Path, log: Log) -> None:
+        super().setup(syscall, safe_path, log)
+        self.file_type = FileTypeChangeDetector()
+        self.file_type.setup(syscall, safe_path, log)
+        self.entropy_message: str | None = None
+        self.parent: dict[int, int] = {}
+        self.readers: dict[str, set[int]] = {}
+        self.writers: dict[str, set[int]] = {}
+
+    def on_event(self, event: TraceEvent) -> None:
+        super().on_event(event)
+        self.file_type.on_event(event)
+        if self.entropy_message and self.file_type.hit.is_set() and not self.hit.done():
+            self.hit.set_result(f"{self.entropy_message}; file type: {self.file_type.reason()}")
+
+    def _alert(self, message: str) -> None:
+        self.entropy_message = self.entropy_message or message
+
+    def _root(self, pid: int) -> int:
+        self.parent.setdefault(pid, pid)
+        while self.parent[pid] != pid:
+            self.parent[pid] = self.parent[self.parent[pid]]
+            pid = self.parent[pid]
+        return pid
+
+    def _union(self, a: int, b: int) -> None:
+        root_a, root_b = self._root(a), self._root(b)
+        if root_a == root_b:
+            return
+
+        self.parent[root_b] = root_a
+        merged = self.processes.setdefault(root_a, ProcessEntropy())
+        absorbed = self.processes.pop(root_b, None)
+        if absorbed is not None:
+            merged.reads.weighted_sum += absorbed.reads.weighted_sum
+            merged.reads.total_weight += absorbed.reads.total_weight
+            merged.writes.weighted_sum += absorbed.writes.weighted_sum
+            merged.writes.total_weight += absorbed.writes.total_weight
+
+    def _process(self, event: TraceEvent) -> ProcessEntropy:
+        if event.path is not None:
+            mine, theirs = (
+                (self.readers, self.writers) if event.op == Op.READ else (self.writers, self.readers)
+            )
+            mine.setdefault(event.path, set()).add(event.pid)
+            for pid in theirs.get(event.path, ()):
+                self._union(event.pid, pid)
+
+        root = self._root(event.pid)
+        process = self.processes.get(root)
+        if process is None:
+            process = self.processes[root] = ProcessEntropy()
+        return process
